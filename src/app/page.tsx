@@ -20,6 +20,12 @@ type CartItem = {
   quantity: number;
 };
 
+type RestaurantSettings = {
+  phone: string | null;
+  address: string | null;
+  opening_hours: string | null;
+};
+
 const categories = [
   "All",
   "Starters",
@@ -36,6 +42,11 @@ export default function Home() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [cartMessage, setCartMessage] = useState("");
+
+  // RESTAURANT INFORMATION
+  const [restaurantPhone, setRestaurantPhone] = useState("");
+  const [restaurantAddress, setRestaurantAddress] = useState("");
+  const [openingHours, setOpeningHours] = useState("");
 
   // RESERVATION STATES
   const [reservationSubmitting, setReservationSubmitting] = useState(false);
@@ -65,6 +76,32 @@ export default function Home() {
     }
 
     fetchMenu();
+  }, []);
+
+  // FETCH RESTAURANT SETTINGS
+  useEffect(() => {
+    async function fetchRestaurantSettings() {
+      try {
+        const response = await fetch("/api/admin/settings", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error("Unable to load restaurant settings.");
+        }
+
+        const data = await response.json();
+        const settings: RestaurantSettings = data.settings ?? data;
+
+        setRestaurantPhone(settings.phone || "");
+        setRestaurantAddress(settings.address || "");
+        setOpeningHours(settings.opening_hours || "");
+      } catch (error) {
+        console.error("Restaurant settings error:", error);
+      }
+    }
+
+    fetchRestaurantSettings();
   }, []);
 
   // LOAD CART
@@ -218,13 +255,6 @@ export default function Home() {
                   {cartCount}
                 </span>
               )}
-            </a>
-
-            <a
-              href="/admin/login"
-              className="rounded-full border border-[#314638] px-5 py-3 text-sm font-semibold text-[#314638] transition hover:bg-[#314638] hover:text-white"
-            >
-              Admin Login
             </a>
 
             <a
@@ -563,27 +593,34 @@ export default function Home() {
               <div>
                 <h3 className="font-bold">Our Location</h3>
 
-                <p className="mt-2 text-[#687267]">
-                  Sample Address — Replace with your restaurant address.
+                <p className="mt-2 whitespace-pre-line text-[#687267]">
+                  {restaurantAddress || "Address will be updated soon."}
                 </p>
               </div>
 
               <div>
                 <h3 className="font-bold">Opening Hours</h3>
 
-                <p className="mt-2 text-[#687267]">
-                  Monday – Sunday: 12:00 PM – 11:00 PM
-                  <br />
-                  Sample hours — adjust as needed.
+                <p className="mt-2 whitespace-pre-line text-[#687267]">
+                  {openingHours || "Opening hours will be updated soon."}
                 </p>
               </div>
 
               <div>
                 <h3 className="font-bold">Contact</h3>
 
-                <p className="mt-2 text-[#687267]">
-                  Add your restaurant phone number here.
-                </p>
+                {restaurantPhone ? (
+                  <a
+                    href={`tel:${restaurantPhone.replace(/[^\d+]/g, "")}`}
+                    className="mt-2 inline-block text-[#687267] transition hover:text-[#b77b52]"
+                  >
+                    {restaurantPhone}
+                  </a>
+                ) : (
+                  <p className="mt-2 text-[#687267]">
+                    Contact information will be updated soon.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -802,12 +839,21 @@ export default function Home() {
           <a href="#menu" className="hover:text-[#e9bd91]">Menu</a>
           <a href="#visit" className="hover:text-[#e9bd91]">Contact</a>
           <a href="/cart" className="hover:text-[#e9bd91]">Your Order</a>
-          <a href="/admin/login" className="hover:text-[#e9bd91]">Admin Login</a>
         </div>
 
         <p className="mt-8 text-xs text-white/40">
           © {new Date().getFullYear()} Saffron & Sage. All rights reserved.
         </p>
+
+        {/* ADMIN LOGIN AT THE VERY BOTTOM */}
+        <div className="mt-5 border-t border-white/10 pt-5">
+          <a
+            href="/admin/login"
+            className="text-xs text-white/35 transition hover:text-[#e9bd91]"
+          >
+            Admin Login
+          </a>
+        </div>
       </footer>
 
     </main>

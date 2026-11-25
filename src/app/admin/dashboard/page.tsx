@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -109,10 +110,20 @@ export default function AdminDashboard() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  // DELIVERY FEE STATES
   const [deliveryFee, setDeliveryFee] = useState("0");
   const [savingDeliveryFee, setSavingDeliveryFee] = useState(false);
   const [deliveryMessage, setDeliveryMessage] = useState("");
   const [deliveryError, setDeliveryError] = useState("");
+
+  // RESTAURANT INFORMATION STATES
+  const [restaurantPhone, setRestaurantPhone] = useState("");
+  const [restaurantAddress, setRestaurantAddress] = useState("");
+  const [openingHours, setOpeningHours] = useState("");
+
+  const [savingRestaurantInfo, setSavingRestaurantInfo] = useState(false);
+  const [restaurantInfoMessage, setRestaurantInfoMessage] = useState("");
+  const [restaurantInfoError, setRestaurantInfoError] = useState("");
 
   // ORDERS STATES
   const [orders, setOrders] = useState<Order[]>([]);
@@ -217,20 +228,24 @@ export default function AdminDashboard() {
 
         setEmail(admin.email);
 
-        const [menuResponse, settingsResponse, ordersResponse, reservationsResponse] =
-          await Promise.all([
-            fetch("/api/menu", { cache: "no-store" }),
-            fetch("/api/admin/settings", { cache: "no-store" }),
-            fetch("/api/admin/orders", { cache: "no-store" }),
-            fetch("/api/admin/reservations", { cache: "no-store" }),
-          ]);
+        const [
+          menuResponse,
+          settingsResponse,
+          ordersResponse,
+          reservationsResponse,
+        ] = await Promise.all([
+          fetch("/api/menu", { cache: "no-store" }),
+          fetch("/api/admin/settings", { cache: "no-store" }),
+          fetch("/api/admin/orders", { cache: "no-store" }),
+          fetch("/api/admin/reservations", { cache: "no-store" }),
+        ]);
 
         if (!menuResponse.ok) {
           throw new Error("Unable to load menu.");
         }
 
         if (!settingsResponse.ok) {
-          throw new Error("Unable to load delivery settings.");
+          throw new Error("Unable to load restaurant settings.");
         }
 
         const menuData = await menuResponse.json();
@@ -252,7 +267,13 @@ export default function AdminDashboard() {
 
         if (active) {
           setItems(menuData);
-          setDeliveryFee(String(settingsData.delivery_fee));
+
+          setDeliveryFee(String(settingsData.delivery_fee ?? 0));
+
+          setRestaurantPhone(settingsData.phone || "");
+          setRestaurantAddress(settingsData.address || "");
+          setOpeningHours(settingsData.opening_hours || "");
+
           setOrders(ordersData.orders || []);
           setReservations(reservationsData.reservations || []);
         }
@@ -471,7 +492,9 @@ export default function AdminDashboard() {
 
   // MENU FORM
   function handleChange(
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >
   ) {
     setForm({
       ...form,
@@ -627,7 +650,7 @@ export default function AdminDashboard() {
     }
   }
 
-  // DELIVERY FEE
+  // SAVE DELIVERY FEE
   async function saveDeliveryFee(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -670,6 +693,53 @@ export default function AdminDashboard() {
       );
     } finally {
       setSavingDeliveryFee(false);
+    }
+  }
+
+  // SAVE RESTAURANT INFORMATION
+  async function saveRestaurantInfo(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    setSavingRestaurantInfo(true);
+    setRestaurantInfoMessage("");
+    setRestaurantInfoError("");
+
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phone: restaurantPhone,
+          address: restaurantAddress,
+          opening_hours: openingHours,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Could not update restaurant information."
+        );
+      }
+
+      setRestaurantPhone(data.phone || "");
+      setRestaurantAddress(data.address || "");
+      setOpeningHours(data.opening_hours || "");
+
+      setRestaurantInfoMessage(
+        "Restaurant information updated successfully!"
+      );
+    } catch (err) {
+      setRestaurantInfoError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
+      );
+    } finally {
+      setSavingRestaurantInfo(false);
     }
   }
 
@@ -810,7 +880,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-                    {ordersMessage && (
+          {ordersMessage && (
             <p className="mb-5 rounded-xl bg-green-500/10 p-4 text-sm text-green-400">
               {ordersMessage}
             </p>
@@ -1198,7 +1268,7 @@ export default function AdminDashboard() {
                     )}
                   </div>
 
-                                    <div className="border-t border-white/10 bg-[#151d18] p-5">
+                  <div className="border-t border-white/10 bg-[#151d18] p-5">
                     <label className="mb-2 block text-sm font-medium">
                       Update Reservation Status
                     </label>
@@ -1237,7 +1307,7 @@ export default function AdminDashboard() {
           )}
         </section>
 
-                {/* DELIVERY SETTINGS */}
+        {/* DELIVERY FEE SETTINGS */}
 
         <section className="mt-10 rounded-2xl border border-white/10 bg-[#1b241f] p-6 md:p-8">
           <div className="mb-6">
@@ -1301,6 +1371,102 @@ export default function AdminDashboard() {
           {deliveryError && (
             <p className="mt-4 rounded-xl bg-red-500/10 p-4 text-sm text-red-400">
               {deliveryError}
+            </p>
+          )}
+        </section>
+
+        {/* RESTAURANT INFORMATION SETTINGS */}
+
+        <section className="mt-10 rounded-2xl border border-white/10 bg-[#1b241f] p-6 md:p-8">
+          <div className="mb-6">
+            <p className="text-xs uppercase tracking-[0.25em] text-[#d6b77a]">
+              Restaurant Details
+            </p>
+
+            <h2 className="mt-2 text-2xl font-semibold">
+              Contact & Opening Information
+            </h2>
+
+            <p className="mt-2 text-sm text-gray-400">
+              Update your restaurant contact details, location and opening hours.
+            </p>
+          </div>
+
+          <form
+            onSubmit={saveRestaurantInfo}
+            className="grid gap-5 md:grid-cols-2"
+          >
+            <div>
+              <label className="mb-2 block text-sm text-gray-300">
+                Restaurant Phone Number
+              </label>
+
+              <input
+                type="tel"
+                value={restaurantPhone}
+                onChange={(e) => setRestaurantPhone(e.target.value)}
+                maxLength={50}
+                placeholder="Enter restaurant phone number"
+                className="w-full rounded-xl border border-white/10 bg-[#111714] px-4 py-3 text-white outline-none focus:border-[#d6b77a]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm text-gray-300">
+                Restaurant Location / Address
+              </label>
+
+              <input
+                type="text"
+                value={restaurantAddress}
+                onChange={(e) => setRestaurantAddress(e.target.value)}
+                maxLength={1000}
+                placeholder="Enter restaurant address"
+                className="w-full rounded-xl border border-white/10 bg-[#111714] px-4 py-3 text-white outline-none focus:border-[#d6b77a]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-2 block text-sm text-gray-300">
+                Opening Hours
+              </label>
+
+              <textarea
+                value={openingHours}
+                onChange={(e) => setOpeningHours(e.target.value)}
+                maxLength={500}
+                rows={4}
+                placeholder={"Monday - Sunday: 12:00 PM - 11:00 PM"}
+                className="w-full rounded-xl border border-white/10 bg-[#111714] px-4 py-3 text-white outline-none focus:border-[#d6b77a]"
+              />
+
+              <p className="mt-2 text-xs text-gray-500">
+                You can enter multiple lines for different days and timings.
+              </p>
+            </div>
+
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                disabled={savingRestaurantInfo}
+                className="rounded-xl bg-[#d6b77a] px-7 py-3 font-semibold text-[#172019] hover:bg-[#e8ca91] disabled:opacity-50"
+              >
+                {savingRestaurantInfo
+                  ? "Saving..."
+                  : "Save Restaurant Information"}
+              </button>
+            </div>
+          </form>
+
+          {restaurantInfoMessage && (
+            <p className="mt-5 rounded-xl bg-green-500/10 p-4 text-sm text-green-400">
+              {restaurantInfoMessage}
+            </p>
+          )}
+
+          {restaurantInfoError && (
+            <p className="mt-5 rounded-xl bg-red-500/10 p-4 text-sm text-red-400">
+              {restaurantInfoError}
             </p>
           )}
         </section>
