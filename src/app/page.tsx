@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 type MenuItem = {
   id: number;
@@ -9,6 +9,15 @@ type MenuItem = {
   price: number | string;
   description: string;
   category: string;
+  image_url: string | null;
+};
+
+type CartItem = {
+  id: number;
+  name: string;
+  price: number;
+  image_url: string | null;
+  quantity: number;
 };
 
 const categories = [
@@ -21,93 +30,159 @@ const categories = [
 
 export default function Home() {
   const [items, setItems] = useState<MenuItem[]>([]);
-  const [name, setName] = useState("");
-  const [price, setPrice] = useState("");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("Main Course");
   const [selectedCategory, setSelectedCategory] = useState("All");
-  const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartLoaded, setCartLoaded] = useState(false);
+  const [cartMessage, setCartMessage] = useState("");
 
-  async function fetchMenu() {
-    try {
-      const response = await fetch("/api/menu", {
-        cache: "no-store",
-      });
-      const data = await response.json();
+  // RESERVATION STATES
+  const [reservationSubmitting, setReservationSubmitting] = useState(false);
+  const [reservationMessage, setReservationMessage] = useState("");
+  const [reservationError, setReservationError] = useState("");
 
-      if (!response.ok) throw new Error(data.error);
-
-      setItems(data);
-    } catch {
-      setMessage("Unable to load menu. Please refresh.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  // FETCH MENU
   useEffect(() => {
+    async function fetchMenu() {
+      try {
+        const response = await fetch("/api/menu", {
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error("Unable to load menu.");
+        }
+
+        setItems(data);
+      } catch {
+        setMessage("Unable to load menu. Please refresh the page.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
     fetchMenu();
   }, []);
 
-  async function addItem(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setSaving(true);
-    setMessage("");
+  // LOAD CART
+  useEffect(() => {
+    const savedCart = localStorage.getItem("saffron-cart");
+
+    if (savedCart) {
+      try {
+        const parsedCart = JSON.parse(savedCart);
+
+        if (Array.isArray(parsedCart)) {
+          setCart(parsedCart);
+        }
+      } catch {
+        localStorage.removeItem("saffron-cart");
+      }
+    }
+
+    setCartLoaded(true);
+  }, []);
+
+  // SAVE CART
+  useEffect(() => {
+    if (cartLoaded) {
+      localStorage.setItem("saffron-cart", JSON.stringify(cart));
+    }
+  }, [cart, cartLoaded]);
+
+  // ADD ITEM TO ORDER
+  function addToOrder(item: MenuItem) {
+    setCart((previousCart) => {
+      const existingItem = previousCart.find(
+        (cartItem) => cartItem.id === item.id
+      );
+
+      if (existingItem) {
+        return previousCart.map((cartItem) =>
+          cartItem.id === item.id
+            ? { ...cartItem, quantity: cartItem.quantity + 1 }
+            : cartItem
+        );
+      }
+
+      return [
+        ...previousCart,
+        {
+          id: item.id,
+          name: item.name,
+          price: Number(item.price),
+          image_url: item.image_url,
+          quantity: 1,
+        },
+      ];
+    });
+
+    setCartMessage(`${item.name} added to your order!`);
+
+    window.setTimeout(() => {
+      setCartMessage("");
+    }, 2500);
+  }
+
+  // SUBMIT RESERVATION
+  async function handleReservationSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    setReservationSubmitting(true);
+    setReservationMessage("");
+    setReservationError("");
+
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+
+    const reservationData = {
+      customer_name: formData.get("customer_name"),
+      customer_phone: formData.get("customer_phone"),
+      reservation_date: formData.get("reservation_date"),
+      reservation_time: formData.get("reservation_time"),
+      guests: Number(formData.get("guests")),
+      special_request: formData.get("special_request"),
+    };
 
     try {
-      const response = await fetch("/api/menu", {
+      const response = await fetch("/api/reservations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          price,
-          description,
-          category,
-        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(reservationData),
       });
 
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
 
-      setName("");
-      setPrice("");
-      setDescription("");
-      setCategory("Main Course");
-      setShowForm(false);
-      setSelectedCategory("All");
-      await fetchMenu();
-      setMessage("Dish added successfully!");
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to submit reservation."
+        );
+      }
+
+      setReservationMessage(data.message);
+      form.reset();
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Something went wrong."
+      setReservationError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again."
       );
     } finally {
-      setSaving(false);
+      setReservationSubmitting(false);
     }
   }
 
-  async function deleteItem(id: number) {
-    if (!window.confirm("Do you want to delete this dish?")) return;
-
-    try {
-      const response = await fetch("/api/menu", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-
-      await fetchMenu();
-      setMessage("Dish deleted successfully!");
-    } catch {
-      setMessage("Unable to delete this dish.");
-    }
-  }
+  const cartCount = cart.reduce(
+    (total, item) => total + item.quantity,
+    0
+  );
 
   const filteredItems =
     selectedCategory === "All"
@@ -119,7 +194,7 @@ export default function Home() {
 
       {/* NAVBAR */}
       <nav className="sticky top-0 z-50 border-b border-[#ddd5c6] bg-[#f8f5ed]/95 backdrop-blur-lg">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <a href="#home" className="font-serif text-2xl font-bold">
             Saffron <span className="text-[#b77b52]">&</span> Sage.
           </a>
@@ -132,9 +207,33 @@ export default function Home() {
             <a href="#visit" className="hover:text-[#b77b52]">Visit Us</a>
           </div>
 
-          <a href="#reservations" className="rounded-full bg-[#314638] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#b77b52]">
-            Reserve a Table
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/cart"
+              className="relative rounded-full border border-[#b77b52] px-5 py-3 text-sm font-semibold text-[#314638] transition hover:bg-[#b77b52] hover:text-white"
+            >
+              Your Order
+              {cartCount > 0 && (
+                <span className="ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#314638] px-1.5 text-xs text-white">
+                  {cartCount}
+                </span>
+              )}
+            </a>
+
+            <a
+              href="/admin/login"
+              className="rounded-full border border-[#314638] px-5 py-3 text-sm font-semibold text-[#314638] transition hover:bg-[#314638] hover:text-white"
+            >
+              Admin Login
+            </a>
+
+            <a
+              href="#reservations"
+              className="rounded-full bg-[#314638] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#b77b52]"
+            >
+              Reserve a Table
+            </a>
+          </div>
         </div>
       </nav>
 
@@ -182,7 +281,10 @@ export default function Home() {
       </section>
 
       {/* OUR STORY */}
-      <section id="about" className="mx-auto grid max-w-7xl items-center gap-14 px-6 py-24 md:grid-cols-2">
+      <section
+        id="about"
+        className="mx-auto grid max-w-7xl items-center gap-14 px-6 py-24 md:grid-cols-2"
+      >
         <div>
           <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
             OUR STORY
@@ -205,7 +307,10 @@ export default function Home() {
             meaningful dining experiences.
           </p>
 
-          <a href="#menu" className="mt-8 inline-block border-b-2 border-[#314638] pb-2 font-semibold">
+          <a
+            href="#menu"
+            className="mt-8 inline-block border-b-2 border-[#314638] pb-2 font-semibold"
+          >
             Discover our menu →
           </a>
         </div>
@@ -226,9 +331,11 @@ export default function Home() {
             <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
               THE SAFFRON EXPERIENCE
             </p>
+
             <h2 className="font-serif text-4xl font-bold md:text-5xl">
               What Makes Us Special
             </h2>
+
             <p className="mt-5 text-[#687267]">
               Every detail matters when it comes to creating
               an experience worth remembering.
@@ -241,32 +348,40 @@ export default function Home() {
                 number: "01",
                 icon: "✦",
                 title: "Fresh Ingredients",
-                description: "Thoughtfully selected ingredients and carefully prepared dishes.",
+                description:
+                  "Thoughtfully selected ingredients and carefully prepared dishes.",
               },
               {
                 number: "02",
                 icon: "♨",
                 title: "Crafted with Passion",
-                description: "A love for flavours, creativity and beautiful food presentation.",
+                description:
+                  "A love for flavours, creativity and beautiful food presentation.",
               },
               {
                 number: "03",
                 icon: "♡",
                 title: "Memorable Moments",
-                description: "A welcoming atmosphere designed for sharing special moments.",
+                description:
+                  "A welcoming atmosphere designed for sharing special moments.",
               },
             ].map((feature) => (
               <div
                 key={feature.number}
                 className="group rounded-3xl bg-[#faf8f2] p-9 shadow-sm transition duration-300 hover:-translate-y-2 hover:shadow-xl"
               >
-                <span className="text-4xl text-[#b77b52]">{feature.icon}</span>
+                <span className="text-4xl text-[#b77b52]">
+                  {feature.icon}
+                </span>
+
                 <p className="mt-6 text-xs font-bold tracking-widest text-[#b77b52]">
                   {feature.number}
                 </p>
+
                 <h3 className="mt-3 font-serif text-2xl font-bold">
                   {feature.title}
                 </h3>
+
                 <p className="mt-4 leading-7 text-[#687267]">
                   {feature.description}
                 </p>
@@ -284,9 +399,11 @@ export default function Home() {
             <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
               FROM OUR KITCHEN
             </p>
+
             <h2 className="font-serif text-4xl font-bold md:text-5xl">
               Our Delicious Menu
             </h2>
+
             <p className="mt-5 text-[#687267]">
               Discover something delicious for every occasion.
             </p>
@@ -309,132 +426,110 @@ export default function Home() {
             ))}
           </div>
 
-          <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="font-serif text-2xl font-bold">
-                {selectedCategory === "All" ? "All Dishes" : selectedCategory}
-              </h3>
-              <p className="mt-1 text-sm text-[#687267]">
-                {filteredItems.length} dishes available
-              </p>
-            </div>
+          <div className="mb-8">
+            <h3 className="font-serif text-2xl font-bold">
+              {selectedCategory === "All" ? "All Dishes" : selectedCategory}
+            </h3>
 
-            <button
-              onClick={() => {
-                setShowForm(!showForm);
-                setMessage("");
-              }}
-              className="rounded-full bg-[#b77b52] px-6 py-3 font-bold text-white transition hover:bg-[#314638]"
-            >
-              {showForm ? "Close Form ×" : "+ Add Menu Item"}
-            </button>
+            <p className="mt-1 text-sm text-[#687267]">
+              {filteredItems.length} dishes available
+            </p>
           </div>
 
-          {/* ADD FORM */}
-          {showForm && (
-            <form onSubmit={addItem} className="mb-10 rounded-3xl bg-white p-7 shadow-lg">
-              <h3 className="mb-6 font-serif text-2xl font-bold">
-                Add a New Dish
-              </h3>
-
-              <div className="grid gap-5 md:grid-cols-2">
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Dish Name"
-                  required
-                  maxLength={255}
-                  className="rounded-xl border p-4 outline-none focus:border-[#b77b52]"
-                />
-
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="Price in PKR"
-                  required
-                  className="rounded-xl border p-4 outline-none focus:border-[#b77b52]"
-                />
-
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="rounded-xl border bg-white p-4 outline-none focus:border-[#b77b52]"
-                >
-                  {categories.slice(1).map((item) => (
-                    <option key={item} value={item}>{item}</option>
-                  ))}
-                </select>
-
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Dish Description"
-                  required
-                  className="rounded-xl border p-4 outline-none focus:border-[#b77b52]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="mt-6 rounded-full bg-[#314638] px-8 py-4 font-bold text-white hover:bg-[#b77b52] disabled:opacity-50"
+          {cartMessage && (
+            <div
+              role="status"
+              className="mb-6 rounded-xl border border-[#cbd6c6] bg-[#e8eadf] p-4 text-center font-semibold text-[#314638]"
+            >
+              {cartMessage}
+              <a
+                href="/cart"
+                className="ml-2 underline underline-offset-4"
               >
-                {saving ? "Saving..." : "Save Menu Item"}
-              </button>
-            </form>
+                View order
+              </a>
+            </div>
           )}
 
           {message && (
-            <p role="status" className="mb-6 rounded-xl bg-white p-4 text-center">
+            <p
+              role="status"
+              className="mb-6 rounded-xl bg-white p-4 text-center"
+            >
               {message}
             </p>
           )}
 
-          {/* MENU CARDS */}
+          {/* CUSTOMER MENU CARDS */}
           {loading ? (
-            <p className="py-16 text-center">Loading delicious dishes...</p>
+            <p className="py-16 text-center">
+              Loading delicious dishes...
+            </p>
           ) : filteredItems.length === 0 ? (
             <div className="rounded-3xl bg-white p-12 text-center">
-              <h3 className="font-serif text-2xl font-bold">No dishes found</h3>
-              <p className="mt-3 text-[#687267]">Add your first dish to this category.</p>
+              <h3 className="font-serif text-2xl font-bold">
+                No dishes found
+              </h3>
+
+              <p className="mt-3 text-[#687267]">
+                Please check another menu category.
+              </p>
             </div>
           ) : (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
               {filteredItems.map((item) => (
                 <article
                   key={item.id}
-                  className="rounded-2xl border border-[#e2dacb] bg-[#faf8f2] p-7 shadow-sm transition duration-300 hover:-translate-y-2 hover:shadow-xl"
+                  className="group overflow-hidden rounded-2xl border border-[#e2dacb] bg-[#faf8f2] shadow-sm transition duration-300 hover:-translate-y-2 hover:shadow-xl"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="rounded-full bg-[#e8eadf] px-4 py-2 text-xs font-bold uppercase">
-                      {item.category}
-                    </span>
-                    <span className="font-serif text-lg font-bold text-[#b77b52]">
-                      Rs. {Number(item.price).toLocaleString("en-PK")}
-                    </span>
-                  </div>
+                  {item.image_url ? (
+                    <div className="h-40 overflow-hidden bg-[#eae7dc]">
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex h-40 items-center justify-center bg-[#eae7dc]">
+                      <span className="text-sm text-[#687267]">
+                        Image coming soon
+                      </span>
+                    </div>
+                  )}
 
-                  <h3 className="mt-6 font-serif text-2xl font-bold">
-                    {item.name}
-                  </h3>
+                  <div className="p-7">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="rounded-full bg-[#e8eadf] px-4 py-2 text-xs font-bold uppercase">
+                        {item.category}
+                      </span>
 
-                  <p className="mt-4 min-h-16 leading-7 text-[#687267]">
-                    {item.description}
-                  </p>
+                      <span className="font-serif text-lg font-bold text-[#b77b52]">
+                        Rs. {Number(item.price).toLocaleString("en-PK")}
+                      </span>
+                    </div>
 
-                  <div className="mt-7 flex justify-between border-t border-[#e2dacb] pt-5">
-                    <span className="text-xs text-[#899085]">
-                      Item #{item.id}
-                    </span>
-                    <button
-                      onClick={() => deleteItem(item.id)}
-                      className="text-sm font-bold text-red-600 hover:text-red-800"
-                    >
-                      Remove ×
-                    </button>
+                    <h3 className="mt-6 font-serif text-2xl font-bold">
+                      {item.name}
+                    </h3>
+
+                    <p className="mt-4 min-h-16 leading-7 text-[#687267]">
+                      {item.description}
+                    </p>
+
+                    <div className="mt-7 border-t border-[#e2dacb] pt-5">
+                      <p className="mb-4 text-sm font-semibold text-[#314638]">
+                        Freshly prepared for you
+                      </p>
+
+                      <button
+                        onClick={() => addToOrder(item)}
+                        className="w-full rounded-full bg-[#314638] px-6 py-3.5 text-sm font-bold text-white transition hover:-translate-y-1 hover:bg-[#b77b52]"
+                      >
+                        Order Now →
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -444,16 +539,21 @@ export default function Home() {
       </section>
 
       {/* VISIT US */}
-      <section id="visit" className="mx-auto max-w-7xl px-6 py-24">
+      <section
+        id="visit"
+        className="mx-auto max-w-7xl px-6 py-24"
+      >
         <div className="grid gap-12 md:grid-cols-2">
 
           <div>
             <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
               COME FIND US
             </p>
+
             <h2 className="font-serif text-4xl font-bold md:text-5xl">
               Your Table Is Waiting.
             </h2>
+
             <p className="mt-6 leading-8 text-[#687267]">
               Whether it's a relaxed lunch, a special celebration
               or an evening with friends, we'd love to welcome you.
@@ -462,6 +562,7 @@ export default function Home() {
             <div className="mt-9 space-y-7">
               <div>
                 <h3 className="font-bold">Our Location</h3>
+
                 <p className="mt-2 text-[#687267]">
                   Sample Address — Replace with your restaurant address.
                 </p>
@@ -469,6 +570,7 @@ export default function Home() {
 
               <div>
                 <h3 className="font-bold">Opening Hours</h3>
+
                 <p className="mt-2 text-[#687267]">
                   Monday – Sunday: 12:00 PM – 11:00 PM
                   <br />
@@ -478,6 +580,7 @@ export default function Home() {
 
               <div>
                 <h3 className="font-bold">Contact</h3>
+
                 <p className="mt-2 text-[#687267]">
                   Add your restaurant phone number here.
                 </p>
@@ -492,34 +595,194 @@ export default function Home() {
               className="h-full min-h-[400px] w-full object-cover"
             />
           </div>
-
         </div>
       </section>
 
       {/* RESERVATIONS */}
-      <section id="reservations" className="bg-[#314638] px-6 py-24 text-white">
-        <div className="mx-auto max-w-3xl text-center">
-          <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#e9bd91]">
-            A PLACE AT OUR TABLE
-          </p>
-          <h2 className="font-serif text-4xl font-bold md:text-5xl">
-            Make Your Visit Special.
-          </h2>
-          <p className="mx-auto mt-6 max-w-xl leading-8 text-white/75">
-            Planning a special evening? Get in touch with us
-            to enquire about reserving a table.
-          </p>
+      <section
+        id="reservations"
+        className="bg-[#314638] px-6 py-24 text-white"
+      >
+        <div className="mx-auto max-w-4xl">
 
-          <a
-            href="#visit"
-            className="mt-9 inline-block rounded-full bg-[#e9bd91] px-9 py-4 font-bold text-[#26352b] transition hover:-translate-y-1 hover:bg-white"
+          <div className="mb-12 text-center">
+            <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#e9bd91]">
+              A PLACE AT OUR TABLE
+            </p>
+
+            <h2 className="font-serif text-4xl font-bold md:text-5xl">
+              Make Your Visit Special.
+            </h2>
+
+            <p className="mx-auto mt-6 max-w-xl leading-8 text-white/75">
+              Reserve your table and let us make your dining
+              experience memorable.
+            </p>
+          </div>
+
+          {/* RESERVATION FORM */}
+          <form
+            onSubmit={handleReservationSubmit}
+            className="rounded-3xl bg-[#f8f5ed] p-7 text-[#29382d] shadow-2xl md:p-10"
           >
-            Contact Us →
-          </a>
+            <h3 className="mb-8 text-center font-serif text-2xl font-bold">
+              Reserve Your Table
+            </h3>
 
-          <p className="mt-5 text-xs text-white/60">
-            Reservation enquiries are handled through contact. Online booking is not yet enabled.
-          </p>
+            <div className="grid gap-6 md:grid-cols-2">
+
+              {/* CUSTOMER NAME */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Full Name *
+                </label>
+
+                <input
+                  type="text"
+                  name="customer_name"
+                  required
+                  maxLength={150}
+                  placeholder="Enter your full name"
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                />
+              </div>
+
+              {/* CUSTOMER PHONE */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Phone Number *
+                </label>
+
+                <input
+                  type="tel"
+                  name="customer_phone"
+                  required
+                  maxLength={30}
+                  placeholder="03XXXXXXXXX"
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                />
+              </div>
+
+              {/* RESERVATION DATE */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Reservation Date *
+                </label>
+
+                <input
+                  type="date"
+                  name="reservation_date"
+                  required
+                  min={new Date().toLocaleDateString("en-CA")}
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                />
+              </div>
+
+              {/* RESERVATION TIME */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Reservation Time *
+                </label>
+
+                <select
+                  name="reservation_time"
+                  required
+                  defaultValue=""
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                >
+                  <option value="" disabled>
+                    Select a time
+                  </option>
+
+                  <option value="12:00">12:00 PM</option>
+                  <option value="13:00">1:00 PM</option>
+                  <option value="14:00">2:00 PM</option>
+                  <option value="15:00">3:00 PM</option>
+                  <option value="16:00">4:00 PM</option>
+                  <option value="17:00">5:00 PM</option>
+                  <option value="18:00">6:00 PM</option>
+                  <option value="19:00">7:00 PM</option>
+                  <option value="20:00">8:00 PM</option>
+                  <option value="21:00">9:00 PM</option>
+                  <option value="22:00">10:00 PM</option>
+                </select>
+              </div>
+
+              {/* NUMBER OF GUESTS */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Number of Guests *
+                </label>
+
+                <select
+                  name="guests"
+                  required
+                  defaultValue="2"
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                >
+                  {Array.from(
+                    { length: 30 },
+                    (_, index) => index + 1
+                  ).map((number) => (
+                    <option key={number} value={number}>
+                      {number} {number === 1 ? "Guest" : "Guests"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* SPECIAL REQUEST */}
+              <div>
+                <label className="mb-2 block text-sm font-semibold">
+                  Special Request (Optional)
+                </label>
+
+                <input
+                  type="text"
+                  name="special_request"
+                  maxLength={1000}
+                  placeholder="Any special requirements?"
+                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                />
+              </div>
+
+            </div>
+
+            {/* SUCCESS MESSAGE */}
+            {reservationMessage && (
+              <p
+                role="status"
+                className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-center text-sm font-semibold text-green-800"
+              >
+                {reservationMessage}
+              </p>
+            )}
+
+            {/* ERROR MESSAGE */}
+            {reservationError && (
+              <p
+                role="alert"
+                className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm font-semibold text-red-700"
+              >
+                {reservationError}
+              </p>
+            )}
+
+            {/* SUBMIT BUTTON */}
+            <button
+              type="submit"
+              disabled={reservationSubmitting}
+              className="mt-8 w-full rounded-full bg-[#314638] px-8 py-4 font-bold text-white transition hover:bg-[#b77b52] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {reservationSubmitting
+                ? "Submitting Reservation..."
+                : "Request a Reservation →"}
+            </button>
+
+            <p className="mt-5 text-center text-xs text-[#687267]">
+              Your reservation will remain pending until confirmed by our team.
+            </p>
+          </form>
         </div>
       </section>
 
@@ -533,11 +796,13 @@ export default function Home() {
           Fresh flavours. Beautiful moments. Made with love.
         </p>
 
-        <div className="mt-7 flex justify-center gap-6 text-sm text-white/75">
+        <div className="mt-7 flex flex-wrap justify-center gap-6 text-sm text-white/75">
           <a href="#home" className="hover:text-[#e9bd91]">Home</a>
           <a href="#about" className="hover:text-[#e9bd91]">Our Story</a>
           <a href="#menu" className="hover:text-[#e9bd91]">Menu</a>
           <a href="#visit" className="hover:text-[#e9bd91]">Contact</a>
+          <a href="/cart" className="hover:text-[#e9bd91]">Your Order</a>
+          <a href="/admin/login" className="hover:text-[#e9bd91]">Admin Login</a>
         </div>
 
         <p className="mt-8 text-xs text-white/40">

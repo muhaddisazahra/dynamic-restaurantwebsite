@@ -1,14 +1,7 @@
 
-import { neon } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
-
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is missing");
-}
-
-const sql = neon(databaseUrl);
+import { sql } from "@/lib/neon";
+import { getAdminSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -19,83 +12,190 @@ const validCategories = [
   "Drinks",
 ];
 
-// GET: Fetch all menu items
+async function isAdmin() {
+  return await getAdminSession();
+}
+
+function validImageUrl(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim()) return false;
+
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.hostname === "res.cloudinary.com"
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Customers and admins can view menu items.
 export async function GET() {
   try {
     const items = await sql`
-      SELECT id, name, price, description, category
+      SELECT id, name, price, description, category, image_url
       FROM menu_items
       ORDER BY id DESC
     `;
 
     return NextResponse.json(items);
   } catch (error) {
-    console.error("GET error:", error);
-
+    console.error("Menu GET error:", error);
     return NextResponse.json(
-      { error: "Unable to fetch menu items" },
+      { message: "Unable to load menu." },
       { status: 500 }
     );
   }
 }
 
-// POST: Add a menu item
+// Only authenticated admins can add menu items.
 export async function POST(request: Request) {
   try {
+    const admin = await isAdmin();
+
+    if (!admin) {
+      return NextResponse.json(
+        { message: "Unauthorized. Admin login required." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
 
-    const { name, price, description, category } = body;
-    const numericPrice = Number(price);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const description =
+      typeof body.description === "string"
+        ? body.description.trim()
+        : "";
+    const category =
+      typeof body.category === "string" ? body.category : "";
+    const price = Number(body.price);
+    const imageUrl = body.image_url ?? null;
 
     if (
-      typeof name !== "string" ||
-      typeof description !== "string" ||
-      !name.trim() ||
-      !description.trim() ||
-      price === "" ||
-      !Number.isFinite(numericPrice) ||
-      numericPrice <= 0 ||
-      !validCategories.includes(category)
+      !name ||
+      !description ||
+      !validCategories.includes(category) ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      (imageUrl !== null && !validImageUrl(imageUrl))
     ) {
       return NextResponse.json(
-        { error: "Please enter valid menu details" },
+        { message: "Please provide valid menu information and image URL." },
         { status: 400 }
       );
     }
 
     const result = await sql`
       INSERT INTO menu_items
-        (name, price, description, category)
+        (name, price, description, category, image_url)
       VALUES
-        (
-          ${name.trim()},
-          ${numericPrice},
-          ${description.trim()},
-          ${category}
-        )
-      RETURNING *
+        (${name}, ${price}, ${description}, ${category}, ${imageUrl})
+      RETURNING id, name, price, description, category, image_url
     `;
 
     return NextResponse.json(result[0], { status: 201 });
   } catch (error) {
-    console.error("POST error:", error);
-
+    console.error("Menu POST error:", error);
     return NextResponse.json(
-      { error: "Unable to add menu item" },
+      { message: "Unable to add menu item." },
       { status: 500 }
     );
   }
 }
 
-// DELETE: Delete a menu item
+// Only authenticated admins can edit menu items.
+export async function PATCH(request: Request) {
+  try {
+    const admin = await isAdmin();
+
+    if (!admin) {
+      return NextResponse.json(
+        { message: "Unauthorized. Admin login required." },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const id = Number(body.id);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const description =
+      typeof body.description === "string"
+        ? body.description.trim()
+        : "";
+    const category =
+      typeof body.category === "string" ? body.category : "";
+    const price = Number(body.price);
+
+    const imageUrl =
+      body.image_url === undefined ? undefined : body.image_url;
+
+    if (
+      !Number.isInteger(id) ||
+      id <= 0 ||
+      !name ||
+      !description ||
+      !validCategories.includes(category) ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      (imageUrl !== undefined &&
+        imageUrl !== null &&
+        !validImageUrl(imageUrl))
+    ) {
+      return NextResponse.json(
+        { message: "Please provide valid menu information." },
+        { status: 400 }
+      );
+    }
+
+    const result = await sql`
+      UPDATE menu_items
+      SET
+        name = ${name},
+        price = ${price},
+        description = ${description},
+        category = ${category},
+        image_url = COALESCE(${imageUrl ?? null}, image_url)
+      WHERE id = ${id}
+      RETURNING id, name, price, description, category, image_url
+    `;
+
+    if (result.length === 0) {
+      return NextResponse.json(
+        { message: "Menu item not found." },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(result[0]);
+  } catch (error) {
+    console.error("Menu PATCH error:", error);
+    return NextResponse.json(
+      { message: "Unable to update menu item." },
+      { status: 500 }
+    );
+  }
+}
+
+// Only authenticated admins can delete menu items.
 export async function DELETE(request: Request) {
   try {
+    const admin = await isAdmin();
+
+    if (!admin) {
+      return NextResponse.json(
+        { message: "Unauthorized. Admin login required." },
+        { status: 401 }
+      );
+    }
+
     const body = await request.json();
     const id = Number(body.id);
 
     if (!Number.isInteger(id) || id <= 0) {
       return NextResponse.json(
-        { error: "Invalid menu item ID" },
+        { message: "Invalid menu item ID." },
         { status: 400 }
       );
     }
@@ -108,19 +208,16 @@ export async function DELETE(request: Request) {
 
     if (result.length === 0) {
       return NextResponse.json(
-        { error: "Menu item not found" },
+        { message: "Menu item not found." },
         { status: 404 }
       );
     }
 
-    return NextResponse.json({
-      message: "Menu item deleted successfully",
-    });
+    return NextResponse.json({ message: "Menu item deleted." });
   } catch (error) {
-    console.error("DELETE error:", error);
-
+    console.error("Menu DELETE error:", error);
     return NextResponse.json(
-      { error: "Unable to delete menu item" },
+      { message: "Unable to delete menu item." },
       { status: 500 }
     );
   }
