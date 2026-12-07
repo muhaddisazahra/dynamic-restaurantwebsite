@@ -185,8 +185,8 @@ export default function CheckoutPage() {
   // ORDER CONFIRMATION SCREEN
   if (orderConfirmation) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f8f5ed] px-6 text-[#29382d]">
-        <div className="w-full max-w-lg rounded-3xl border border-[#e2dacb] bg-[#faf8f2] p-10 text-center shadow-sm">
+      <main className="flex min-h-screen items-center justify-center bg-[#f8f5ed] px-6 py-12 text-[#29382d]">
+        <div className="w-full max-w-lg rounded-3xl border border-[#e2dacb] bg-[#faf8f2] p-8 text-center shadow-sm sm:p-10">
           <div className="text-6xl">✓</div>
 
           <h1 className="mt-6 font-serif text-3xl font-bold">
@@ -215,16 +215,48 @@ export default function CheckoutPage() {
             </p>
           </div>
 
-          <p className="mt-6 text-sm text-[#687267]">
+          <p className="mt-6 text-sm leading-7 text-[#687267]">
             Your order has been received. The restaurant will process
             it shortly.
           </p>
 
+          {/* OPTIONAL CUSTOMER ACCOUNT */}
+          <div className="mt-8 rounded-2xl border border-[#e2dacb] bg-white p-6">
+            <h2 className="font-serif text-xl font-bold">
+              Keep Track of Your Orders
+            </h2>
+
+            <p className="mt-3 text-sm leading-6 text-[#687267]">
+              Create a free account or sign in to view your order
+              history and keep track of your orders.
+            </p>
+
+            <div className="mt-6 grid gap-3">
+              <Link
+                href="/signup"
+                className="rounded-full bg-[#314638] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-[#b77b52]"
+              >
+                Create Account →
+              </Link>
+
+              <Link
+                href="/login"
+                className="rounded-full border border-[#314638] px-6 py-3.5 text-sm font-bold text-[#314638] transition hover:bg-[#eae7dc]"
+              >
+                Already Have an Account? Sign In
+              </Link>
+            </div>
+
+            <p className="mt-5 text-xs text-[#85877D]">
+              Creating an account is completely optional.
+            </p>
+          </div>
+
           <Link
             href="/"
-            className="mt-8 inline-block rounded-full bg-[#314638] px-8 py-4 font-bold text-white hover:bg-[#b77b52]"
+            className="mt-7 inline-block text-sm font-semibold text-[#687267] underline underline-offset-4 transition hover:text-[#b77b52]"
           >
-            Back to Home →
+            Continue as Guest / Back to Home
           </Link>
         </div>
       </main>
@@ -257,7 +289,6 @@ export default function CheckoutPage() {
 
   return (
     <main className="min-h-screen bg-[#f8f5ed] text-[#29382d]">
-
       {/* NAVBAR */}
       <nav className="border-b border-[#ddd5c6]">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
@@ -291,12 +322,10 @@ export default function CheckoutPage() {
 
       {/* CHECKOUT FORM */}
       <section className="mx-auto grid max-w-7xl gap-10 px-6 py-16 lg:grid-cols-[1.5fr_1fr]">
-
         <form
           onSubmit={handleContinue}
           className="space-y-8"
         >
-
           {/* CUSTOMER DETAILS */}
           <div className="rounded-3xl border border-[#e2dacb] bg-[#faf8f2] p-7 shadow-sm">
             <h2 className="font-serif text-2xl font-bold">
@@ -573,7 +602,6 @@ export default function CheckoutPage() {
           Fresh flavours. Beautiful moments. Made with love.
         </p>
       </footer>
-
     </main>
   );
 }

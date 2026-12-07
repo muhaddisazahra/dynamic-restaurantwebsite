@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
 
 type MenuItem = {
   id: number;
@@ -26,29 +28,29 @@ type RestaurantSettings = {
   opening_hours: string | null;
 };
 
-const categories = [
-  "All",
-  "Starters",
-  "Main Course",
-  "Desserts",
-  "Drinks",
-];
+const categories = ["All", "Starters", "Main Course", "Desserts", "Drinks"];
 
 export default function Home() {
+  const router = useRouter();
+  const { data: session, isPending: sessionPending } =
+    authClient.useSession();
+
   const [items, setItems] = useState<MenuItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [cartMessage, setCartMessage] = useState("");
 
-  // RESTAURANT INFORMATION
+  const [authError, setAuthError] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const [restaurantPhone, setRestaurantPhone] = useState("");
   const [restaurantAddress, setRestaurantAddress] = useState("");
   const [openingHours, setOpeningHours] = useState("");
 
-  // RESERVATION STATES
   const [reservationSubmitting, setReservationSubmitting] = useState(false);
   const [reservationMessage, setReservationMessage] = useState("");
   const [reservationError, setReservationError] = useState("");
@@ -130,7 +132,7 @@ export default function Home() {
     }
   }, [cart, cartLoaded]);
 
-  // ADD ITEM TO ORDER
+  // ADD ITEM TO CART
   function addToOrder(item: MenuItem) {
     setCart((previousCart) => {
       const existingItem = previousCart.find(
@@ -157,11 +159,30 @@ export default function Home() {
       ];
     });
 
-    setCartMessage(`${item.name} added to your order!`);
+    setCartMessage(`${item.name} added to your cart!`);
 
     window.setTimeout(() => {
       setCartMessage("");
     }, 2500);
+  }
+
+  // CUSTOMER SIGN OUT
+  async function handleSignOut() {
+    setAuthError("");
+
+    try {
+      await authClient.signOut();
+      setMobileMenuOpen(false);
+      router.push("/login");
+      router.refresh();
+    } catch {
+      setAuthError("Unable to sign out. Please try again.");
+    }
+  }
+
+  // CLOSE MOBILE MENU WHEN NAVIGATING
+  function closeMobileMenu() {
+    setMobileMenuOpen(false);
   }
 
   // SUBMIT RESERVATION
@@ -221,91 +242,320 @@ export default function Home() {
     0
   );
 
+  const cartTotal = cart.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0
+  );
+
   const filteredItems =
     selectedCategory === "All"
       ? items
       : items.filter((item) => item.category === selectedCategory);
 
-  return (
-    <main className="bg-[#f8f5ed] text-[#29382d]">
+  const navLinks = [
+    { label: "Home", href: "#home" },
+    { label: "Our Story", href: "#about" },
+    { label: "Menu", href: "#menu" },
+    { label: "Visit Us", href: "#visit" },
+  ];
 
+  return (
+    <main className="overflow-hidden bg-[#F8F6F0] text-[#263D32]">
       {/* NAVBAR */}
-      <nav className="sticky top-0 z-50 border-b border-[#ddd5c6] bg-[#f8f5ed]/95 backdrop-blur-lg">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-          <a href="#home" className="font-serif text-2xl font-bold">
-            Saffron <span className="text-[#b77b52]">&</span> Sage.
+      <header className="sticky top-0 z-50 border-b border-[#e8e2d7] bg-[#F8F6F0]/95 shadow-sm backdrop-blur-xl">
+        <nav className="mx-auto flex max-w-[1440px] items-center justify-between gap-5 px-5 py-4 sm:px-8 lg:px-12">
+          {/* BRAND */}
+          <a
+            href="#home"
+            onClick={closeMobileMenu}
+            className="shrink-0"
+          >
+            <span className="block font-serif text-2xl font-bold tracking-tight sm:text-3xl">
+              Saffron <span className="italic text-[#B88756]">&</span> Sage
+            </span>
+            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-[0.32em] text-[#777B70]">
+              A Taste to Remember
+            </span>
           </a>
 
-          <div className="hidden gap-8 text-sm font-medium md:flex">
-            <a href="#home" className="hover:text-[#b77b52]">Home</a>
-            <a href="#about" className="hover:text-[#b77b52]">Our Story</a>
-            <a href="#why-us" className="hover:text-[#b77b52]">Our Values</a>
-            <a href="#menu" className="hover:text-[#b77b52]">Menu</a>
-            <a href="#visit" className="hover:text-[#b77b52]">Visit Us</a>
+          {/* DESKTOP NAVIGATION */}
+          <div className="hidden items-center gap-8 lg:flex">
+            {navLinks.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                className="text-sm font-medium text-[#526056] transition hover:text-[#B88756]"
+              >
+                {link.label}
+              </a>
+            ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          {/* DESKTOP ACTIONS */}
+          <div className="hidden items-center gap-3 lg:flex">
             <a
               href="/cart"
-              className="relative rounded-full border border-[#b77b52] px-5 py-3 text-sm font-semibold text-[#314638] transition hover:bg-[#b77b52] hover:text-white"
+              className="relative rounded-full border border-[#d8d2c6] px-5 py-2.5 text-sm font-semibold transition hover:border-[#263D32] hover:bg-[#263D32] hover:text-white"
             >
-              Your Order
+              Cart
               {cartCount > 0 && (
-                <span className="ml-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#314638] px-1.5 text-xs text-white">
+                <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B88756] px-1 text-[11px] text-white">
                   {cartCount}
                 </span>
               )}
             </a>
 
+            {sessionPending ? (
+              <span className="h-10 w-24 animate-pulse rounded-full bg-[#e9e5dc]" />
+            ) : session?.user ? (
+              <>
+                <a
+                  href="/my-orders"
+                  className="px-2 py-2 text-sm font-medium text-[#526056] transition hover:text-[#B88756]"
+                >
+                  My Orders
+                </a>
+
+                <a
+                  href="/account"
+                  className="px-2 py-2 text-sm font-medium text-[#526056] transition hover:text-[#B88756]"
+                >
+                  My Account
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="text-sm font-semibold text-[#9B604B] transition hover:text-[#263D32]"
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <div className="flex items-center rounded-full border border-[#263D32] p-1">
+                <a
+                  href="/login"
+                  className="rounded-full bg-[#263D32] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#B88756]"
+                >
+                  Sign In
+                </a>
+
+                <a
+                  href="/signup"
+                  className="rounded-full px-4 py-2 text-sm font-semibold text-[#263D32] transition hover:bg-[#EEECE3]"
+                >
+                  Sign Up
+                </a>
+              </div>
+            )}
+
             <a
               href="#reservations"
-              className="rounded-full bg-[#314638] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#b77b52]"
+              className="rounded-full bg-[#263D32] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:-translate-y-0.5 hover:bg-[#B88756]"
             >
               Reserve a Table
             </a>
           </div>
-        </div>
-      </nav>
+
+          {/* MOBILE ACTIONS */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <a
+              href="/cart"
+              aria-label="Shopping cart"
+              className="relative rounded-full border border-[#d8d2c6] px-3 py-2 text-sm font-semibold"
+            >
+              Cart
+              {cartCount > 0 && (
+                <span className="ml-1 rounded-full bg-[#B88756] px-1.5 py-0.5 text-[10px] text-white">
+                  {cartCount}
+                </span>
+              )}
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#d8d2c6] text-xl"
+            >
+              {mobileMenuOpen ? "×" : "☰"}
+            </button>
+          </div>
+        </nav>
+
+        {/* MOBILE MENU */}
+        {mobileMenuOpen && (
+          <div className="border-t border-[#e8e2d7] bg-[#F8F6F0] px-6 py-6 shadow-lg lg:hidden">
+            <div className="mx-auto flex max-w-xl flex-col gap-5">
+              {navLinks.map((link) => (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  onClick={closeMobileMenu}
+                  className="text-sm font-semibold text-[#526056]"
+                >
+                  {link.label}
+                </a>
+              ))}
+
+              <a
+                href="#reservations"
+                onClick={closeMobileMenu}
+                className="rounded-full bg-[#263D32] px-5 py-3 text-center text-sm font-semibold text-white"
+              >
+                Reserve a Table
+              </a>
+
+              {sessionPending ? (
+                <span className="text-sm text-[#777B70]">
+                  Loading account...
+                </span>
+              ) : session?.user ? (
+                <>
+                  <a
+                    href="/my-orders"
+                    onClick={closeMobileMenu}
+                    className="text-sm font-semibold text-[#526056]"
+                  >
+                    My Orders
+                  </a>
+
+                  <a
+                    href="/account"
+                    onClick={closeMobileMenu}
+                    className="text-sm font-semibold text-[#526056]"
+                  >
+                    My Account
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="text-left text-sm font-semibold text-[#9B604B]"
+                  >
+                    Sign Out
+                  </button>
+                </>
+              ) : (
+                <div className="flex w-fit items-center rounded-full border border-[#263D32] p-1">
+                  <a
+                    href="/login"
+                    onClick={closeMobileMenu}
+                    className="rounded-full bg-[#263D32] px-5 py-2.5 text-sm font-semibold text-white"
+                  >
+                    Sign In
+                  </a>
+
+                  <a
+                    href="/signup"
+                    onClick={closeMobileMenu}
+                    className="rounded-full px-5 py-2.5 text-sm font-semibold text-[#263D32]"
+                  >
+                    Sign Up
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {authError && (
+          <p
+            role="alert"
+            className="mx-auto max-w-7xl px-6 pb-3 text-right text-sm text-red-700"
+          >
+            {authError}
+          </p>
+        )}
+      </header>
 
       {/* HERO */}
       <section
         id="home"
-        className="hero-section relative flex min-h-[680px] items-center overflow-hidden px-6"
+        className="relative flex min-h-[650px] items-center overflow-hidden bg-[#263D32] px-6 sm:min-h-[720px]"
+        style={{
+          backgroundImage:
+            "linear-gradient(90deg, rgba(20,35,27,0.88) 0%, rgba(20,35,27,0.68) 48%, rgba(20,35,27,0.20) 100%), url('https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=2000&q=90')",
+          backgroundPosition: "center",
+          backgroundSize: "cover",
+        }}
       >
-        <div className="absolute inset-0 bg-black/60" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#17291f]/40 to-transparent" />
 
         <div className="relative z-10 mx-auto w-full max-w-7xl py-28">
-          <p className="mb-6 text-sm font-bold uppercase tracking-[0.3em] text-[#e9bd91]">
-            SAFFRON & SAGE · FRESH INGREDIENTS
-          </p>
+          <div className="max-w-3xl">
+            <div className="mb-7 flex items-center gap-3">
+              <span className="h-px w-12 bg-[#D9B58D]" />
+              <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[#E6C49D] sm:text-sm">
+                Welcome to Saffron & Sage
+              </p>
+            </div>
 
-          <h1 className="max-w-4xl font-serif text-5xl font-bold leading-tight text-white md:text-7xl lg:text-8xl">
-            Where Every Bite
-            <br />
-            <span className="italic text-[#e9bd91]">
-              Tells a Story.
-            </span>
-          </h1>
+            <h1 className="font-serif text-5xl font-medium leading-[1.12] tracking-tight text-white sm:text-6xl md:text-7xl lg:text-[82px]">
+              Good Food.
+              <br />
+              <span className="italic text-[#E6C49D]">
+                Beautiful Moments.
+              </span>
+            </h1>
 
-          <p className="mt-8 max-w-xl text-lg leading-8 text-white/85">
-            Discover exceptional flavours, beautifully prepared
-            dishes and moments worth sharing.
-          </p>
+            <p className="mt-8 max-w-xl text-base leading-8 text-white/85 sm:text-lg">
+              Discover thoughtfully prepared dishes, inviting flavours
+              and a dining experience made for sharing.
+            </p>
 
-          <div className="mt-10 flex flex-wrap gap-4">
-            <a
-              href="#menu"
-              className="rounded-full bg-[#e9bd91] px-9 py-4 font-bold text-[#26352b] transition hover:-translate-y-1 hover:bg-white"
-            >
-              EXPLORE OUR MENU →
-            </a>
+            <div className="mt-10 flex flex-wrap items-center gap-4">
+              <a
+                href="#menu"
+                className="rounded-full bg-[#D9B58D] px-8 py-4 text-sm font-bold text-[#263D32] shadow-lg transition duration-300 hover:-translate-y-1 hover:bg-white"
+              >
+                EXPLORE OUR MENU
+                <span className="ml-2">→</span>
+              </a>
 
-            <a
-              href="#about"
-              className="rounded-full border border-white px-9 py-4 font-bold text-white transition hover:bg-white hover:text-[#26352b]"
-            >
-              OUR STORY
-            </a>
+              <a
+                href="#about"
+                className="rounded-full border border-white/70 px-8 py-4 text-sm font-semibold text-white transition duration-300 hover:bg-white hover:text-[#263D32]"
+              >
+                OUR STORY
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div className="absolute bottom-8 right-8 hidden items-center gap-3 text-xs uppercase tracking-[0.25em] text-white/70 md:flex">
+          <span className="h-px w-10 bg-white/60" />
+          A Taste to Remember
+        </div>
+      </section>
+
+      {/* INTRO STRIP */}
+      <section className="border-b border-[#e9e3d8] bg-[#F8F6F0] px-6 py-7">
+        <div className="mx-auto grid max-w-6xl gap-5 text-center sm:grid-cols-3 sm:gap-8">
+          <div>
+            <p className="font-serif text-lg italic text-[#263D32]">
+              Fresh Ingredients
+            </p>
+            <p className="mt-1 text-xs uppercase tracking-widest text-[#85877D]">
+              Quality in every bite
+            </p>
+          </div>
+          <div className="border-y border-[#e9e3d8] py-5 sm:border-x sm:border-y-0 sm:py-0">
+            <p className="font-serif text-lg italic text-[#263D32]">
+              Made with Care
+            </p>
+            <p className="mt-1 text-xs uppercase tracking-widest text-[#85877D]">
+              Thoughtful preparation
+            </p>
+          </div>
+          <div>
+            <p className="font-serif text-lg italic text-[#263D32]">
+              Moments Together
+            </p>
+            <p className="mt-1 text-xs uppercase tracking-widest text-[#85877D]">
+              Food worth sharing
+            </p>
           </div>
         </div>
       </section>
@@ -313,66 +563,80 @@ export default function Home() {
       {/* OUR STORY */}
       <section
         id="about"
-        className="mx-auto grid max-w-7xl items-center gap-14 px-6 py-24 md:grid-cols-2"
+        className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-20 sm:px-10 md:grid-cols-2 md:gap-20 md:py-28"
       >
-        <div>
-          <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
-            OUR STORY
+        <div className="relative">
+          <div className="absolute -left-4 -top-4 h-24 w-24 border-l border-t border-[#B88756]" />
+          <img
+            src="https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1000&q=85"
+            alt="Elegant restaurant dining experience"
+            loading="lazy"
+            className="relative h-[360px] w-full object-cover shadow-xl sm:h-[480px]"
+          />
+          <div className="absolute -bottom-5 -right-3 hidden bg-[#263D32] px-7 py-5 text-white sm:block">
+            <p className="font-serif text-2xl italic">Made with love</p>
+            <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-white/65">
+              Saffron & Sage
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-4 md:pl-4">
+          <p className="mb-5 text-xs font-bold uppercase tracking-[0.3em] text-[#B88756]">
+            A LITTLE ABOUT US
           </p>
 
-          <h2 className="font-serif text-4xl font-bold leading-tight md:text-5xl">
-            More Than Just a Meal.
+          <h2 className="font-serif text-4xl font-medium leading-tight sm:text-5xl">
+            More Than Just
+            <br />
+            <span className="italic text-[#B88756]">A Meal.</span>
           </h2>
 
-          <p className="mt-7 leading-8 text-[#687267]">
-            At Saffron & Sage, we believe great food creates
-            beautiful memories. Our philosophy is simple:
-            celebrate fresh ingredients, thoughtful preparation
-            and flavours that bring people together.
+          <div className="my-7 h-px w-16 bg-[#B88756]" />
+
+          <p className="leading-8 text-[#687267]">
+            At Saffron & Sage, we believe great food creates beautiful
+            memories. Our philosophy is simple: celebrate fresh
+            ingredients, thoughtful preparation and flavours that bring
+            people together.
           </p>
 
-          <p className="mt-4 leading-8 text-[#687267]">
-            From comforting favourites to delightful desserts,
-            every dish represents our love for good food and
-            meaningful dining experiences.
+          <p className="mt-5 leading-8 text-[#687267]">
+            From comforting favourites to delightful desserts, every
+            dish represents our love for good food and meaningful
+            dining experiences.
           </p>
 
           <a
             href="#menu"
-            className="mt-8 inline-block border-b-2 border-[#314638] pb-2 font-semibold"
+            className="mt-9 inline-flex items-center gap-3 border-b border-[#263D32] pb-2 text-sm font-bold transition hover:gap-5 hover:text-[#B88756]"
           >
-            Discover our menu →
+            DISCOVER OUR MENU <span>→</span>
           </a>
-        </div>
-
-        <div className="overflow-hidden rounded-3xl shadow-xl">
-          <img
-            src="https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=1000&q=85"
-            alt="Elegant restaurant dining experience"
-            className="h-[440px] w-full object-cover transition duration-700 hover:scale-105"
-          />
         </div>
       </section>
 
       {/* WHY CHOOSE US */}
-      <section id="why-us" className="bg-[#eae7dc] px-6 py-24">
+      <section id="why-us" className="bg-[#EEECE3] px-6 py-20 sm:py-24">
         <div className="mx-auto max-w-7xl">
           <div className="mx-auto mb-14 max-w-2xl text-center">
-            <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
+            <p className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-[#B88756]">
               THE SAFFRON EXPERIENCE
             </p>
 
-            <h2 className="font-serif text-4xl font-bold md:text-5xl">
-              What Makes Us Special
+            <h2 className="font-serif text-4xl font-medium sm:text-5xl">
+              The Little Things
+              <br />
+              <span className="italic">That Matter.</span>
             </h2>
 
-            <p className="mt-5 text-[#687267]">
-              Every detail matters when it comes to creating
-              an experience worth remembering.
+            <p className="mx-auto mt-5 max-w-lg leading-7 text-[#687267]">
+              Every detail matters when it comes to creating an
+              experience worth remembering.
             </p>
           </div>
 
-          <div className="grid gap-7 md:grid-cols-3">
+          <div className="grid gap-6 md:grid-cols-3">
             {[
               {
                 number: "01",
@@ -396,59 +660,64 @@ export default function Home() {
                   "A welcoming atmosphere designed for sharing special moments.",
               },
             ].map((feature) => (
-              <div
+              <article
                 key={feature.number}
-                className="group rounded-3xl bg-[#faf8f2] p-9 shadow-sm transition duration-300 hover:-translate-y-2 hover:shadow-xl"
+                className="group border border-[#ded9cd] bg-[#F8F6F0] p-9 transition duration-300 hover:-translate-y-2 hover:shadow-xl sm:p-11"
               >
-                <span className="text-4xl text-[#b77b52]">
-                  {feature.icon}
-                </span>
+                <div className="flex items-center justify-between">
+                  <span className="font-serif text-4xl text-[#B88756]">
+                    {feature.icon}
+                  </span>
+                  <span className="text-xs tracking-[0.2em] text-[#A4A398]">
+                    {feature.number}
+                  </span>
+                </div>
 
-                <p className="mt-6 text-xs font-bold tracking-widest text-[#b77b52]">
-                  {feature.number}
-                </p>
-
-                <h3 className="mt-3 font-serif text-2xl font-bold">
+                <h3 className="mt-8 font-serif text-2xl font-medium">
                   {feature.title}
                 </h3>
 
                 <p className="mt-4 leading-7 text-[#687267]">
                   {feature.description}
                 </p>
-              </div>
+
+                <div className="mt-7 h-px w-10 bg-[#B88756] transition-all duration-300 group-hover:w-20" />
+              </article>
             ))}
           </div>
         </div>
       </section>
 
       {/* MENU */}
-      <section id="menu" className="bg-[#f3f0e7] px-6 py-24">
+      <section id="menu" className="bg-[#F8F6F0] px-6 py-20 sm:py-28">
         <div className="mx-auto max-w-7xl">
-
           <div className="mb-12 text-center">
-            <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
+            <p className="mb-4 text-xs font-bold uppercase tracking-[0.3em] text-[#B88756]">
               FROM OUR KITCHEN
             </p>
 
-            <h2 className="font-serif text-4xl font-bold md:text-5xl">
-              Our Delicious Menu
+            <h2 className="font-serif text-4xl font-medium sm:text-5xl">
+              A Menu to <span className="italic">Savour.</span>
             </h2>
 
-            <p className="mt-5 text-[#687267]">
+            <p className="mx-auto mt-5 max-w-lg leading-7 text-[#687267]">
               Discover something delicious for every occasion.
             </p>
+
+            <div className="mx-auto mt-7 h-px w-16 bg-[#B88756]" />
           </div>
 
           {/* CATEGORY FILTERS */}
-          <div className="mb-10 flex flex-wrap justify-center gap-3">
+          <div className="mb-12 flex flex-wrap justify-center gap-2 sm:gap-3">
             {categories.map((item) => (
               <button
                 key={item}
+                type="button"
                 onClick={() => setSelectedCategory(item)}
-                className={`rounded-full px-6 py-3 text-sm font-semibold transition ${
+                className={`rounded-full px-5 py-3 text-xs font-bold transition duration-300 sm:px-7 ${
                   selectedCategory === item
-                    ? "bg-[#314638] text-white"
-                    : "border border-[#d8d1c4] bg-white hover:bg-[#314638] hover:text-white"
+                    ? "bg-[#263D32] text-white shadow-md"
+                    : "border border-[#ded9cd] bg-white text-[#526056] hover:border-[#263D32] hover:bg-[#263D32] hover:text-white"
                 }`}
               >
                 {item}
@@ -456,52 +725,52 @@ export default function Home() {
             ))}
           </div>
 
-          <div className="mb-8">
-            <h3 className="font-serif text-2xl font-bold">
-              {selectedCategory === "All" ? "All Dishes" : selectedCategory}
-            </h3>
-
-            <p className="mt-1 text-sm text-[#687267]">
-              {filteredItems.length} dishes available
-            </p>
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-3 border-b border-[#e5dfd4] pb-5">
+            <div>
+              <h3 className="font-serif text-2xl font-medium">
+                {selectedCategory === "All"
+                  ? "Our Dishes"
+                  : selectedCategory}
+              </h3>
+              <p className="mt-1 text-sm text-[#85877D]">
+                {filteredItems.length} dishes available
+              </p>
+            </div>
           </div>
 
-          {cartMessage && (
-            <div
-              role="status"
-              className="mb-6 rounded-xl border border-[#cbd6c6] bg-[#e8eadf] p-4 text-center font-semibold text-[#314638]"
-            >
-              {cartMessage}
-              <a
-                href="/cart"
-                className="ml-2 underline underline-offset-4"
-              >
-                View order
-              </a>
-            </div>
-          )}
-
+          {/* MENU ERROR */}
           {message && (
             <p
               role="status"
-              className="mb-6 rounded-xl bg-white p-4 text-center"
+              className="mb-7 bg-white p-5 text-center text-sm text-red-700"
             >
               {message}
             </p>
           )}
 
-          {/* CUSTOMER MENU CARDS */}
+          {/* MENU LOADING */}
           {loading ? (
-            <p className="py-16 text-center">
-              Loading delicious dishes...
-            </p>
+            <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+              {[1, 2, 3].map((number) => (
+                <div
+                  key={number}
+                  className="animate-pulse bg-white"
+                >
+                  <div className="h-56 bg-[#e9e5dc]" />
+                  <div className="space-y-4 p-7">
+                    <div className="h-4 w-1/3 bg-[#e9e5dc]" />
+                    <div className="h-6 w-2/3 bg-[#e9e5dc]" />
+                    <div className="h-4 w-full bg-[#e9e5dc]" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : filteredItems.length === 0 ? (
-            <div className="rounded-3xl bg-white p-12 text-center">
-              <h3 className="font-serif text-2xl font-bold">
+            <div className="border border-[#e5dfd4] bg-white px-6 py-16 text-center">
+              <h3 className="font-serif text-2xl">
                 No dishes found
               </h3>
-
-              <p className="mt-3 text-[#687267]">
+              <p className="mt-3 text-sm text-[#687267]">
                 Please check another menu category.
               </p>
             </div>
@@ -510,54 +779,51 @@ export default function Home() {
               {filteredItems.map((item) => (
                 <article
                   key={item.id}
-                  className="group overflow-hidden rounded-2xl border border-[#e2dacb] bg-[#faf8f2] shadow-sm transition duration-300 hover:-translate-y-2 hover:shadow-xl"
+                  className="group overflow-hidden border border-[#e8e2d7] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-xl"
                 >
                   {item.image_url ? (
-                    <div className="h-40 overflow-hidden bg-[#eae7dc]">
+                    <div className="h-56 overflow-hidden bg-[#eae7dc]">
                       <img
                         src={item.image_url}
                         alt={item.name}
                         loading="lazy"
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
                       />
                     </div>
                   ) : (
-                    <div className="flex h-40 items-center justify-center bg-[#eae7dc]">
-                      <span className="text-sm text-[#687267]">
+                    <div className="flex h-56 items-center justify-center bg-[#EEECE3]">
+                      <span className="text-sm text-[#85877D]">
                         Image coming soon
                       </span>
                     </div>
                   )}
 
-                  <div className="p-7">
+                  <div className="p-6 sm:p-7">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="rounded-full bg-[#e8eadf] px-4 py-2 text-xs font-bold uppercase">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#B88756]">
                         {item.category}
                       </span>
 
-                      <span className="font-serif text-lg font-bold text-[#b77b52]">
+                      <span className="font-serif text-lg font-semibold text-[#263D32]">
                         Rs. {Number(item.price).toLocaleString("en-PK")}
                       </span>
                     </div>
 
-                    <h3 className="mt-6 font-serif text-2xl font-bold">
+                    <h3 className="mt-4 font-serif text-2xl font-medium">
                       {item.name}
                     </h3>
 
-                    <p className="mt-4 min-h-16 leading-7 text-[#687267]">
+                    <p className="mt-3 min-h-14 text-sm leading-7 text-[#777D73]">
                       {item.description}
                     </p>
 
-                    <div className="mt-7 border-t border-[#e2dacb] pt-5">
-                      <p className="mb-4 text-sm font-semibold text-[#314638]">
-                        Freshly prepared for you
-                      </p>
-
+                    <div className="mt-6 border-t border-[#eee9df] pt-5">
                       <button
+                        type="button"
                         onClick={() => addToOrder(item)}
-                        className="w-full rounded-full bg-[#314638] px-6 py-3.5 text-sm font-bold text-white transition hover:-translate-y-1 hover:bg-[#b77b52]"
+                        className="w-full rounded-full bg-[#263D32] px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-white transition duration-300 hover:bg-[#B88756]"
                       >
-                        Order Now →
+                        Add to Cart <span className="ml-2">+</span>
                       </button>
                     </div>
                   </div>
@@ -571,53 +837,58 @@ export default function Home() {
       {/* VISIT US */}
       <section
         id="visit"
-        className="mx-auto max-w-7xl px-6 py-24"
+        className="bg-[#EEECE3] px-6 py-20 sm:py-28"
       >
-        <div className="grid gap-12 md:grid-cols-2">
-
+        <div className="mx-auto grid max-w-7xl items-center gap-12 md:grid-cols-2 md:gap-20">
           <div>
-            <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#b77b52]">
+            <p className="mb-5 text-xs font-bold uppercase tracking-[0.3em] text-[#B88756]">
               COME FIND US
             </p>
 
-            <h2 className="font-serif text-4xl font-bold md:text-5xl">
-              Your Table Is Waiting.
+            <h2 className="font-serif text-4xl font-medium leading-tight sm:text-5xl">
+              Your Table
+              <br />
+              <span className="italic">Is Waiting.</span>
             </h2>
 
-            <p className="mt-6 leading-8 text-[#687267]">
-              Whether it's a relaxed lunch, a special celebration
-              or an evening with friends, we'd love to welcome you.
+            <p className="mt-7 max-w-lg leading-8 text-[#687267]">
+              Whether it's a relaxed lunch, a special celebration or
+              an evening with friends, we'd love to welcome you.
             </p>
 
-            <div className="mt-9 space-y-7">
-              <div>
-                <h3 className="font-bold">Our Location</h3>
-
-                <p className="mt-2 whitespace-pre-line text-[#687267]">
+            <div className="mt-10 space-y-7">
+              <div className="border-b border-[#dcd6c9] pb-5">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#B88756]">
+                  Our Location
+                </p>
+                <p className="mt-3 whitespace-pre-line text-sm leading-7 text-[#526056]">
                   {restaurantAddress || "Address will be updated soon."}
                 </p>
               </div>
 
-              <div>
-                <h3 className="font-bold">Opening Hours</h3>
-
-                <p className="mt-2 whitespace-pre-line text-[#687267]">
+              <div className="border-b border-[#dcd6c9] pb-5">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#B88756]">
+                  Opening Hours
+                </p>
+                <p className="mt-3 whitespace-pre-line text-sm leading-7 text-[#526056]">
                   {openingHours || "Opening hours will be updated soon."}
                 </p>
               </div>
 
               <div>
-                <h3 className="font-bold">Contact</h3>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#B88756]">
+                  Contact
+                </p>
 
                 {restaurantPhone ? (
                   <a
                     href={`tel:${restaurantPhone.replace(/[^\d+]/g, "")}`}
-                    className="mt-2 inline-block text-[#687267] transition hover:text-[#b77b52]"
+                    className="mt-3 inline-block text-sm text-[#526056] transition hover:text-[#B88756]"
                   >
                     {restaurantPhone}
                   </a>
                 ) : (
-                  <p className="mt-2 text-[#687267]">
+                  <p className="mt-3 text-sm text-[#526056]">
                     Contact information will be updated soon.
                   </p>
                 )}
@@ -625,11 +896,13 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-3xl shadow-xl">
+          <div className="relative">
+            <div className="absolute -bottom-4 -right-4 h-24 w-24 border-b border-r border-[#B88756]" />
             <img
-              src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1000&q=85"
+              src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=1200&q=85"
               alt="Beautiful restaurant interior"
-              className="h-full min-h-[400px] w-full object-cover"
+              loading="lazy"
+              className="relative h-[380px] w-full object-cover shadow-xl sm:h-[520px]"
             />
           </div>
         </div>
@@ -638,20 +911,21 @@ export default function Home() {
       {/* RESERVATIONS */}
       <section
         id="reservations"
-        className="bg-[#314638] px-6 py-24 text-white"
+        className="bg-[#263D32] px-6 py-20 text-white sm:py-28"
       >
-        <div className="mx-auto max-w-4xl">
-
+        <div className="mx-auto max-w-5xl">
           <div className="mb-12 text-center">
-            <p className="mb-4 text-sm font-bold uppercase tracking-[0.3em] text-[#e9bd91]">
+            <p className="mb-5 text-xs font-bold uppercase tracking-[0.3em] text-[#D9B58D]">
               A PLACE AT OUR TABLE
             </p>
 
-            <h2 className="font-serif text-4xl font-bold md:text-5xl">
-              Make Your Visit Special.
+            <h2 className="font-serif text-4xl font-medium sm:text-5xl">
+              Make Your Visit
+              <br />
+              <span className="italic text-[#D9B58D]">Special.</span>
             </h2>
 
-            <p className="mx-auto mt-6 max-w-xl leading-8 text-white/75">
+            <p className="mx-auto mt-6 max-w-xl text-sm leading-8 text-white/70">
               Reserve your table and let us make your dining
               experience memorable.
             </p>
@@ -660,77 +934,72 @@ export default function Home() {
           {/* RESERVATION FORM */}
           <form
             onSubmit={handleReservationSubmit}
-            className="rounded-3xl bg-[#f8f5ed] p-7 text-[#29382d] shadow-2xl md:p-10"
+            className="bg-[#F8F6F0] p-6 text-[#263D32] shadow-2xl sm:p-10 md:p-12"
           >
-            <h3 className="mb-8 text-center font-serif text-2xl font-bold">
-              Reserve Your Table
-            </h3>
+            <div className="mb-9 text-center">
+              <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#B88756]">
+                YOUR DINING EXPERIENCE
+              </p>
+              <h3 className="mt-3 font-serif text-3xl font-medium">
+                Reserve Your Table
+              </h3>
+            </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-
-              {/* CUSTOMER NAME */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Full Name *
                 </label>
-
                 <input
                   type="text"
                   name="customer_name"
                   required
                   maxLength={150}
                   placeholder="Enter your full name"
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 />
               </div>
 
-              {/* CUSTOMER PHONE */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Phone Number *
                 </label>
-
                 <input
                   type="tel"
                   name="customer_phone"
                   required
                   maxLength={30}
                   placeholder="03XXXXXXXXX"
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 />
               </div>
 
-              {/* RESERVATION DATE */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Reservation Date *
                 </label>
-
                 <input
                   type="date"
                   name="reservation_date"
                   required
                   min={new Date().toLocaleDateString("en-CA")}
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 />
               </div>
 
-              {/* RESERVATION TIME */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Reservation Time *
                 </label>
-
                 <select
                   name="reservation_time"
                   required
                   defaultValue=""
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 >
                   <option value="" disabled>
                     Select a time
                   </option>
-
                   <option value="12:00">12:00 PM</option>
                   <option value="13:00">1:00 PM</option>
                   <option value="14:00">2:00 PM</option>
@@ -745,117 +1014,192 @@ export default function Home() {
                 </select>
               </div>
 
-              {/* NUMBER OF GUESTS */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Number of Guests *
                 </label>
-
                 <select
                   name="guests"
                   required
                   defaultValue="2"
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 >
-                  {Array.from(
-                    { length: 30 },
-                    (_, index) => index + 1
-                  ).map((number) => (
-                    <option key={number} value={number}>
-                      {number} {number === 1 ? "Guest" : "Guests"}
-                    </option>
-                  ))}
+                  {Array.from({ length: 30 }, (_, index) => index + 1).map(
+                    (number) => (
+                      <option key={number} value={number}>
+                        {number} {number === 1 ? "Guest" : "Guests"}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
 
-              {/* SPECIAL REQUEST */}
               <div>
                 <label className="mb-2 block text-sm font-semibold">
                   Special Request (Optional)
                 </label>
-
                 <input
                   type="text"
                   name="special_request"
                   maxLength={1000}
                   placeholder="Any special requirements?"
-                  className="w-full rounded-xl border border-[#ddd5c6] bg-white px-4 py-3 outline-none transition focus:border-[#b77b52]"
+                  className="w-full border border-[#ded9cd] bg-white px-4 py-3.5 text-sm outline-none transition focus:border-[#B88756]"
                 />
               </div>
-
             </div>
 
-            {/* SUCCESS MESSAGE */}
             {reservationMessage && (
               <p
                 role="status"
-                className="mt-6 rounded-xl border border-green-200 bg-green-50 p-4 text-center text-sm font-semibold text-green-800"
+                className="mt-7 border border-green-200 bg-green-50 p-4 text-center text-sm font-semibold text-green-800"
               >
                 {reservationMessage}
               </p>
             )}
 
-            {/* ERROR MESSAGE */}
             {reservationError && (
               <p
                 role="alert"
-                className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm font-semibold text-red-700"
+                className="mt-7 border border-red-200 bg-red-50 p-4 text-center text-sm font-semibold text-red-700"
               >
                 {reservationError}
               </p>
             )}
 
-            {/* SUBMIT BUTTON */}
             <button
               type="submit"
               disabled={reservationSubmitting}
-              className="mt-8 w-full rounded-full bg-[#314638] px-8 py-4 font-bold text-white transition hover:bg-[#b77b52] disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-8 w-full bg-[#263D32] px-8 py-4 text-sm font-bold uppercase tracking-wider text-white transition hover:bg-[#B88756] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {reservationSubmitting
                 ? "Submitting Reservation..."
                 : "Request a Reservation →"}
             </button>
 
-            <p className="mt-5 text-center text-xs text-[#687267]">
-              Your reservation will remain pending until confirmed by our team.
+            <p className="mt-5 text-center text-xs leading-6 text-[#85877D]">
+              Your reservation will remain pending until confirmed by
+              our team.
             </p>
           </form>
         </div>
       </section>
 
       {/* FOOTER */}
-      <footer className="bg-[#1e3025] px-6 py-12 text-center text-white">
-        <h2 className="font-serif text-3xl font-bold">
-          Saffron <span className="text-[#e9bd91]">&</span> Sage.
-        </h2>
+      <footer className="bg-[#192A21] px-6 py-14 text-center text-white">
+        <a href="#home" className="inline-block">
+          <h2 className="font-serif text-3xl font-bold sm:text-4xl">
+            Saffron <span className="italic text-[#D9B58D]">&</span> Sage
+          </h2>
+        </a>
 
-        <p className="mt-4 text-sm text-white/60">
+        <p className="mt-4 text-sm text-white/55">
           Fresh flavours. Beautiful moments. Made with love.
         </p>
 
-        <div className="mt-7 flex flex-wrap justify-center gap-6 text-sm text-white/75">
-          <a href="#home" className="hover:text-[#e9bd91]">Home</a>
-          <a href="#about" className="hover:text-[#e9bd91]">Our Story</a>
-          <a href="#menu" className="hover:text-[#e9bd91]">Menu</a>
-          <a href="#visit" className="hover:text-[#e9bd91]">Contact</a>
-          <a href="/cart" className="hover:text-[#e9bd91]">Your Order</a>
+        <div className="mx-auto my-8 h-px max-w-xs bg-white/15" />
+
+        <div className="flex flex-wrap justify-center gap-x-7 gap-y-4 text-xs font-medium text-white/70">
+          <a href="#home" className="transition hover:text-[#D9B58D]">
+            Home
+          </a>
+          <a href="#about" className="transition hover:text-[#D9B58D]">
+            Our Story
+          </a>
+          <a href="#menu" className="transition hover:text-[#D9B58D]">
+            Menu
+          </a>
+          <a href="#visit" className="transition hover:text-[#D9B58D]">
+            Contact
+          </a>
+          <a href="/cart" className="transition hover:text-[#D9B58D]">
+            Cart
+          </a>
+          <a
+            href="#reservations"
+            className="transition hover:text-[#D9B58D]"
+          >
+            Reservations
+          </a>
         </div>
 
-        <p className="mt-8 text-xs text-white/40">
+        <p className="mt-10 text-[11px] text-white/35">
           © {new Date().getFullYear()} Saffron & Sage. All rights reserved.
         </p>
 
-        {/* ADMIN LOGIN AT THE VERY BOTTOM */}
-        <div className="mt-5 border-t border-white/10 pt-5">
+        <div className="mt-6 border-t border-white/10 pt-5">
           <a
             href="/admin/login"
-            className="text-xs text-white/35 transition hover:text-[#e9bd91]"
+            className="text-[11px] text-white/35 transition hover:text-[#D9B58D]"
           >
             Admin Login
           </a>
         </div>
       </footer>
 
+      {/* ADD TO CART CONFIRMATION */}
+      {cartMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 right-4 z-[70] flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl border border-[#d9e2d5] bg-white px-5 py-4 text-sm font-semibold text-[#263D32] shadow-xl sm:right-8"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#edf0e8] text-lg text-[#263D32]">
+            ✓
+          </span>
+
+          <span>{cartMessage}</span>
+
+          <a
+            href="/cart"
+            className="ml-2 shrink-0 font-bold text-[#B88756] underline underline-offset-4"
+          >
+            View Cart
+          </a>
+        </div>
+      )}
+
+      {/* FLOATING CART BAR */}
+      {cartLoaded && cartCount > 0 && (
+        <div className="fixed bottom-0 left-0 right-0 z-[60] px-3 pb-3 sm:px-6 sm:pb-5">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-2xl bg-[#263D32] px-4 py-3 text-white shadow-2xl sm:px-6 sm:py-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-xl">
+                🛒
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#D9B58D] px-1 text-[10px] font-bold text-[#263D32]">
+                  {cartCount}
+                </span>
+              </div>
+
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">
+                  Your Cart
+                </p>
+                <p className="text-xs text-white/65">
+                  {cartCount} {cartCount === 1 ? "item" : "items"} added
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+              <div className="text-right">
+                <p className="text-[10px] uppercase tracking-wider text-white/60">
+                  Total
+                </p>
+                <p className="text-sm font-bold sm:text-base">
+                  Rs. {cartTotal.toLocaleString("en-PK")}
+                </p>
+              </div>
+
+              <a
+                href="/cart"
+                className="rounded-full bg-[#D9B58D] px-4 py-3 text-xs font-bold text-[#263D32] transition hover:bg-white sm:px-6 sm:text-sm"
+              >
+                View Cart →
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

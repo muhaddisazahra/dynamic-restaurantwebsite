@@ -1,10 +1,14 @@
 
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/neon";
-import { randomUUID } from "crypto";
+import { auth } from "@/lib/better-auth";
+import { randomBytes, randomUUID, createHash } from "crypto";
+import { headers, cookies } from "next/headers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const CLAIM_COOKIE = "saffron_guest_order_claims";
 
 type RequestedItem = {
   id: number;
@@ -13,6 +17,10 @@ type RequestedItem = {
 
 function roundMoney(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 export async function POST(request: Request) {
@@ -25,6 +33,13 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    // CUSTOMER SESSION
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    const customerId = session?.user?.id ?? null;
 
     // CUSTOMER DETAILS
     const customerName =
@@ -203,6 +218,16 @@ export async function POST(request: Request) {
     const orderNumber =
       `SS-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
 
+    // GENERATE GUEST CLAIM TOKEN
+    // Signed-in customers do not need a guest claim token.
+    const claimToken = customerId
+      ? null
+      : randomBytes(32).toString("hex");
+
+    const claimTokenHash = claimToken
+      ? hashToken(claimToken)
+      : null;
+
     // SAVE ORDER AND ITEMS
     const result = await sql`
       WITH new_order AS (
@@ -217,7 +242,9 @@ export async function POST(request: Request) {
           instructions,
           subtotal,
           delivery_fee,
-          total_amount
+          total_amount,
+          customer_id,
+          guest_claim_token_hash
         )
         VALUES (
           ${orderNumber},
@@ -230,7 +257,9 @@ export async function POST(request: Request) {
           ${instructions || null},
           ${subtotal},
           ${deliveryFee},
-          ${total}
+          ${total},
+          ${customerId},
+          ${claimTokenHash}
         )
         RETURNING id, order_number
       ),
@@ -273,7 +302,8 @@ export async function POST(request: Request) {
       throw new Error("The order or its items were not saved correctly.");
     }
 
-    return NextResponse.json(
+    // RETURN RESPONSE
+    const response = NextResponse.json(
       {
         message: "Your order has been placed successfully.",
         order_number: result[0].order_number,
@@ -283,6 +313,49 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
+
+    // STORE GUEST CLAIM TOKENS IN HTTP-ONLY COOKIE
+    if (claimToken) {
+      const cookieStore = await cookies();
+      const existingValue = cookieStore.get(CLAIM_COOKIE)?.value;
+
+      let existingTokens: string[] = [];
+
+      if (existingValue) {
+        try {
+          const parsed = JSON.parse(existingValue);
+
+          if (Array.isArray(parsed)) {
+            existingTokens = parsed.filter(
+              (token): token is string =>
+                typeof token === "string" &&
+                /^[a-f0-9]{64}$/.test(token)
+            );
+          }
+        } catch {
+          existingTokens = [];
+        }
+      }
+
+      const updatedTokens = [
+        ...existingTokens,
+        claimToken,
+      ].slice(-30);
+
+      response.cookies.set(
+        CLAIM_COOKIE,
+        JSON.stringify(updatedTokens),
+        {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 60 * 60 * 24 * 30,
+        }
+      );
+    }
+
+    return response;
   } catch (error) {
     console.error("Order submission error:", error);
 

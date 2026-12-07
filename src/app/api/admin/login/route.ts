@@ -2,7 +2,8 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { sql } from "@/lib/neon";
-import { createAdminSession } from "@/lib/auth";
+import { createAdminSession, clearAdminSession } from "@/lib/auth";
+import { clearStaffSession } from "@/lib/staff-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,10 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     const email =
-      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      typeof body.email === "string"
+        ? body.email.trim().toLowerCase()
+        : "";
+
     const password =
       typeof body.password === "string" ? body.password : "";
 
@@ -50,6 +54,8 @@ export async function POST(request: Request) {
       );
     }
 
+    await clearStaffSession();
+
     await createAdminSession({
       id: Number(admin.id),
       email: String(admin.email),
@@ -57,7 +63,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       message: "Login successful.",
+      role: "admin",
       email: String(admin.email),
+      redirectTo: "/admin/dashboard",
     });
   } catch (error) {
     console.error("Admin login error:", error);
