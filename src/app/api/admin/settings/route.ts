@@ -11,6 +11,7 @@ export async function GET() {
       SELECT
         restaurant_name,
         phone,
+        whatsapp_phone,
         address,
         opening_hours,
         delivery_fee
@@ -29,6 +30,7 @@ export async function GET() {
     return NextResponse.json({
       restaurant_name: result[0].restaurant_name,
       phone: result[0].phone || "",
+      whatsapp_phone: result[0].whatsapp_phone || "",
       address: result[0].address || "",
       opening_hours: result[0].opening_hours || "",
       delivery_fee: Number(result[0].delivery_fee),
@@ -60,6 +62,7 @@ export async function PATCH(request: Request) {
       SELECT
         restaurant_name,
         phone,
+        whatsapp_phone,
         address,
         opening_hours,
         delivery_fee
@@ -84,6 +87,11 @@ export async function PATCH(request: Request) {
       body.phone !== undefined
         ? String(body.phone).trim()
         : current[0].phone || "";
+
+    const whatsappPhone =
+      body.whatsapp_phone !== undefined
+        ? String(body.whatsapp_phone).trim()
+        : current[0].whatsapp_phone || "";
 
     const address =
       body.address !== undefined
@@ -119,11 +127,25 @@ export async function PATCH(request: Request) {
       );
     }
 
+    if (
+      whatsappPhone !== "" &&
+      !/^\d{10,15}$/.test(whatsappPhone)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Enter a valid WhatsApp number with country code, digits only. Example: 923001234567",
+        },
+        { status: 400 }
+      );
+    }
+
     const result = await sql`
       UPDATE restaurant_settings
       SET
         restaurant_name = ${restaurantName},
         phone = ${phone || null},
+        whatsapp_phone = ${whatsappPhone || null},
         address = ${address || null},
         opening_hours = ${openingHours || null},
         delivery_fee = ${deliveryFee},
@@ -132,6 +154,7 @@ export async function PATCH(request: Request) {
       RETURNING
         restaurant_name,
         phone,
+        whatsapp_phone,
         address,
         opening_hours,
         delivery_fee
@@ -141,6 +164,7 @@ export async function PATCH(request: Request) {
       message: "Restaurant settings updated successfully.",
       restaurant_name: result[0].restaurant_name,
       phone: result[0].phone || "",
+      whatsapp_phone: result[0].whatsapp_phone || "",
       address: result[0].address || "",
       opening_hours: result[0].opening_hours || "",
       delivery_fee: Number(result[0].delivery_fee),

@@ -31,12 +31,19 @@ export default function CheckoutPage() {
   const [feeLoading, setFeeLoading] = useState(true);
   const [feeError, setFeeError] = useState("");
 
+  // RESTAURANT WHATSAPP CONTACT
+  const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [whatsappLoading, setWhatsappLoading] = useState(true);
+
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [orderConfirmation, setOrderConfirmation] =
     useState<OrderConfirmation | null>(null);
 
-  // LOAD CART AND DELIVERY FEE
+  const [copied, setCopied] = useState(false);
+  const [supportMessage, setSupportMessage] = useState("");
+
+  // LOAD CART AND RESTAURANT SETTINGS
   useEffect(() => {
     const savedCart = localStorage.getItem("saffron-cart");
 
@@ -54,7 +61,7 @@ export default function CheckoutPage() {
 
     setLoaded(true);
 
-    async function loadDeliveryFee() {
+    async function loadRestaurantSettings() {
       try {
         const response = await fetch("/api/admin/settings", {
           cache: "no-store",
@@ -63,9 +70,10 @@ export default function CheckoutPage() {
         const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.error || "Could not load delivery fee.");
+          throw new Error(data.error || "Could not load restaurant settings.");
         }
 
+        // DELIVERY FEE
         const fee = Number(data.delivery_fee);
 
         if (!Number.isFinite(fee) || fee < 0) {
@@ -74,20 +82,30 @@ export default function CheckoutPage() {
 
         setDeliveryFee(fee);
         setFeeError("");
+
+        // WHATSAPP CONTACT NUMBER
+        setWhatsappPhone(
+          typeof data.whatsapp_phone === "string"
+            ? data.whatsapp_phone.replace(/\D/g, "")
+            : ""
+        );
       } catch (error) {
-        console.error("Delivery fee error:", error);
+        console.error("Restaurant settings error:", error);
 
         setFeeError(
           error instanceof Error
             ? error.message
             : "Could not load delivery fee."
         );
+
+        setWhatsappPhone("");
       } finally {
         setFeeLoading(false);
+        setWhatsappLoading(false);
       }
     }
 
-    loadDeliveryFee();
+    loadRestaurantSettings();
   }, []);
 
   // CALCULATE SUBTOTAL
@@ -105,6 +123,53 @@ export default function CheckoutPage() {
     currentDeliveryFee !== null
       ? subtotal + currentDeliveryFee
       : null;
+
+  // COPY ORDER NUMBER
+  async function handleCopyOrderNumber() {
+    if (!orderConfirmation) return;
+
+    try {
+      await navigator.clipboard.writeText(
+        orderConfirmation.order_number
+      );
+
+      setCopied(true);
+      setSupportMessage("");
+    } catch {
+      setCopied(false);
+      setSupportMessage(
+        "Unable to copy automatically. Please select and copy your order number."
+      );
+    }
+  }
+
+  // WHATSAPP SUPPORT
+  function handleWhatsAppSupport() {
+    if (!orderConfirmation) return;
+
+    if (whatsappLoading) {
+      setSupportMessage(
+        "Please wait while we load the restaurant's WhatsApp contact."
+      );
+      return;
+    }
+
+    if (!whatsappPhone) {
+      setSupportMessage(
+        "WhatsApp support is currently unavailable. Please keep your order number for reference."
+      );
+      return;
+    }
+
+    const message = `Hello Saffron & Sage! I need assistance with my order. My order number is ${orderConfirmation.order_number}.`;
+
+    const whatsappUrl = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+      message
+    )}`;
+
+    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    setSupportMessage("");
+  }
 
   // PLACE ORDER
   async function handleContinue(
@@ -156,6 +221,9 @@ export default function CheckoutPage() {
         total: Number(data.total),
       });
 
+      setCopied(false);
+      setSupportMessage("");
+
       localStorage.removeItem("saffron-cart");
       localStorage.removeItem("saffron-checkout");
 
@@ -202,9 +270,21 @@ export default function CheckoutPage() {
               Your Order Number
             </p>
 
-            <p className="mt-2 break-all text-xl font-bold">
-              {orderConfirmation.order_number}
-            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+              <p className="break-all text-xl font-bold">
+                {orderConfirmation.order_number}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleCopyOrderNumber}
+                className="inline-flex items-center gap-2 rounded-full border border-[#314638]/20 bg-white px-4 py-2 text-sm font-semibold text-[#314638] transition hover:bg-[#314638] hover:text-white"
+                aria-label="Copy order number"
+              >
+                <span className="text-lg">⧉</span>
+                {copied ? "Copied!" : "Copy"}
+              </button>
+            </div>
 
             <p className="mt-5 text-sm text-[#687267]">
               Order Total
@@ -219,6 +299,55 @@ export default function CheckoutPage() {
             Your order has been received. The restaurant will process
             it shortly.
           </p>
+
+          {/* CUSTOMER SUPPORT */}
+          <div className="mt-7 rounded-2xl border border-[#e2dacb] bg-white p-6">
+            <h2 className="font-serif text-xl font-bold">
+              Need Help With Your Order?
+            </h2>
+
+            <p className="mt-3 text-sm leading-6 text-[#687267]">
+              Have a question or need assistance? Contact our restaurant
+              through WhatsApp using the button below.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleWhatsAppSupport}
+              disabled={whatsappLoading || !whatsappPhone}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-[#238b55] px-6 py-3.5 text-sm font-bold text-white transition hover:bg-[#176b40] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="text-lg">💬</span>
+              {whatsappLoading
+                ? "Loading WhatsApp Contact..."
+                : whatsappPhone
+                  ? "WhatsApp Support"
+                  : "WhatsApp Support Unavailable"}
+            </button>
+
+            {supportMessage && (
+              <p
+                role="status"
+                className="mt-4 rounded-xl bg-[#eae7dc] p-3 text-sm leading-6 text-[#314638]"
+              >
+                {supportMessage}
+              </p>
+            )}
+
+            {!whatsappLoading && !whatsappPhone && (
+              <p className="mt-3 text-xs text-[#85877D]">
+                The restaurant has not added a WhatsApp contact number yet.
+                Please keep your order number for reference.
+              </p>
+            )}
+
+            {whatsappPhone && (
+              <p className="mt-3 text-xs text-[#85877D]">
+                Your order number will automatically be included in the
+                WhatsApp message.
+              </p>
+            )}
+          </div>
 
           {/* OPTIONAL CUSTOMER ACCOUNT */}
           <div className="mt-8 rounded-2xl border border-[#e2dacb] bg-white p-6">
@@ -322,10 +451,7 @@ export default function CheckoutPage() {
 
       {/* CHECKOUT FORM */}
       <section className="mx-auto grid max-w-7xl gap-10 px-6 py-16 lg:grid-cols-[1.5fr_1fr]">
-        <form
-          onSubmit={handleContinue}
-          className="space-y-8"
-        >
+        <form onSubmit={handleContinue} className="space-y-8">
           {/* CUSTOMER DETAILS */}
           <div className="rounded-3xl border border-[#e2dacb] bg-[#faf8f2] p-7 shadow-sm">
             <h2 className="font-serif text-2xl font-bold">
@@ -400,9 +526,7 @@ export default function CheckoutPage() {
               >
                 <span className="text-3xl">🛵</span>
 
-                <h3 className="mt-3 font-bold">
-                  Delivery
-                </h3>
+                <h3 className="mt-3 font-bold">Delivery</h3>
 
                 <p className="mt-2 text-sm text-[#687267]">
                   Get your order delivered to your address.
@@ -421,9 +545,7 @@ export default function CheckoutPage() {
               >
                 <span className="text-3xl">🥡</span>
 
-                <h3 className="mt-3 font-bold">
-                  Pickup
-                </h3>
+                <h3 className="mt-3 font-bold">Pickup</h3>
 
                 <p className="mt-2 text-sm text-[#687267]">
                   Collect your order from the restaurant.
@@ -525,9 +647,7 @@ export default function CheckoutPage() {
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <h3 className="font-semibold">
-                    {item.name}
-                  </h3>
+                  <h3 className="font-semibold">{item.name}</h3>
 
                   <p className="mt-1 text-sm text-[#687267]">
                     Quantity: {item.quantity}
@@ -572,9 +692,7 @@ export default function CheckoutPage() {
             )}
 
             <div className="mt-6 flex justify-between gap-4 border-t border-[#e2dacb] pt-5">
-              <span className="font-bold">
-                Total
-              </span>
+              <span className="font-bold">Total</span>
 
               <span className="font-serif text-xl font-bold text-[#b77b52]">
                 {total !== null
